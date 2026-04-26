@@ -6,6 +6,8 @@ if (!registry) {
   throw new Error('TranslatorProviderRegistry failed to load.');
 }
 
+const SETTINGS_STORAGE_KEYS = Object.keys(registry.DEFAULT_SETTINGS).concat('translationService');
+
 console.log('Background service worker started.');
 
 function pickCanonicalSettings(settings) {
@@ -19,12 +21,8 @@ function pickCanonicalSettings(settings) {
 }
 
 async function getSettings() {
-  const storageDefaults = Object.assign({}, registry.DEFAULT_SETTINGS, {
-    translationService: 'google_translate'
-  });
-
   try {
-    const storedSettings = await chrome.storage.sync.get(storageDefaults);
+    const storedSettings = await chrome.storage.sync.get(SETTINGS_STORAGE_KEYS);
     const normalizedSettings = registry.normalizeSettings(storedSettings);
     const canonicalSettings = pickCanonicalSettings(normalizedSettings);
 
@@ -33,7 +31,7 @@ async function getSettings() {
     return canonicalSettings;
   } catch (error) {
     console.error('Error getting settings, using defaults:', error);
-    return pickCanonicalSettings(registry.normalizeSettings(storageDefaults));
+    return pickCanonicalSettings(registry.normalizeSettings({}));
   }
 }
 
