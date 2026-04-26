@@ -42,6 +42,35 @@ test('canonical provider settings win over stale legacy translationService', () 
   assert.equal(settings.model, 'gpt-4o-mini');
 });
 
+test('normalizes booleans, strings, API keys, and custom model values safely', () => {
+  const settings = registry.normalizeSettings({
+    provider: ' openai ',
+    model: ' gpt-4o-mini ',
+    targetLanguage: ' de ',
+    openaiApiKey: ' sk-openai ',
+    useCustomModel: 'false',
+    customModel: ' gpt-custom-translation ',
+    autoTranslateApiProviders: 'false'
+  });
+
+  assert.equal(settings.provider, 'openai');
+  assert.equal(settings.model, 'gpt-4o-mini');
+  assert.equal(settings.targetLanguage, 'de');
+  assert.equal(settings.openaiApiKey, 'sk-openai');
+  assert.equal(settings.useCustomModel, false);
+  assert.equal(settings.customModel, 'gpt-custom-translation');
+  assert.equal(settings.autoTranslateApiProviders, false);
+});
+
+test('invalid curated model normalizes to provider default model', () => {
+  const settings = registry.normalizeSettings({
+    provider: 'gemini',
+    model: 'old-gemini-model'
+  });
+
+  assert.equal(settings.model, 'gemini-2.5-flash-lite');
+});
+
 test('uses custom model when enabled and non-empty', () => {
   const settings = registry.normalizeSettings({
     provider: 'openai',
@@ -60,6 +89,15 @@ test('falls back to provider default model for unknown curated model', () => {
   });
 
   assert.equal(registry.getEffectiveModel(settings), 'gemini-2.5-flash-lite');
+});
+
+test('resolves common language codes to readable names', () => {
+  assert.equal(registry.getLanguageName('vi'), 'Vietnamese');
+  assert.equal(registry.getLanguageName('id'), 'Indonesian');
+  assert.equal(registry.getLanguageName('he'), 'Hebrew');
+  assert.equal(registry.getLanguageName('iw'), 'Hebrew');
+  assert.equal(registry.getLanguageName('zh-CN'), 'Chinese (Simplified)');
+  assert.equal(registry.getLanguageName('zh-TW'), 'Chinese (Traditional)');
 });
 
 test('requires API keys for Gemini, OpenAI, and OpenRouter only', () => {
@@ -82,6 +120,73 @@ test('builds OpenAI chat completion request with selected model', () => {
   assert.equal(request.options.method, 'POST');
   assert.equal(request.options.headers.Authorization, 'Bearer sk-openai');
   assert.equal(JSON.parse(request.options.body).model, 'gpt-4o-mini');
+});
+
+test('builds Google Translate request with encoded URL params', () => {
+  const request = registry.buildTranslationRequest(
+    registry.normalizeSettings({ provider: 'google_translate' }),
+    'Hello world',
+    'de'
+  );
+  const url = new URL(request.url);
+
+  assert.equal(url.origin + url.pathname, 'https://translate.googleapis.com/translate_a/single');
+  assert.equal(url.searchParams.get('client'), 'gtx');
+  assert.equal(url.searchParams.get('sl'), 'auto');
+  assert.equal(url.searchParams.get('tl'), 'de');
+  assert.equal(url.searchParams.get('dt'), 't');
+  assert.equal(url.searchParams.get('q'), 'Hello world');
+  assert.equal(request.options.method, 'GET');
+});
+
+test('builds Gemini request with selected model and prompt body', () => {
+  const settings = registry.normalizeSettings({
+    provider: 'gemini',
+    model: 'gemini-2.5-pro',
+    geminiApiKey: ' AIza-example '
+  });
+
+  const request = registry.buildTranslationRequest(settings, 'Hello', 'vi');
+  const body = JSON.parse(request.options.body);
+
+  assert.equal(request.url, 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-pro:generateContent?key=AIza-example');
+  assert.equal(request.options.method, 'POST');
+  assert.equal(request.options.headers['Content-Type'], 'application/json');
+  assert.match(body.contents[0].parts[0].text, /Vietnamese/);
+  assert.match(body.contents[0].parts[0].text, /Hello/);
+});
+
+test('builds OpenRouter request with headers and selected model body', () => {
+  const settings = registry.normalizeSettings({
+    provider: 'openrouter',
+    model: 'qwen/qwen3-32b',
+    openrouterApiKey: ' sk-or-example '
+  });
+
+  const request = registry.buildTranslationRequest(settings, 'Hello', 'id');
+  const body = JSON.parse(request.options.body);
+
+  assert.equal(request.url, 'https://openrouter.ai/api/v1/chat/completions');
+  assert.equal(request.options.method, 'POST');
+  assert.equal(request.options.headers.Authorization, 'Bearer sk-or-example');
+  assert.equal(request.options.headers['HTTP-Referer'], 'https://telegram-translator.extension');
+  assert.equal(request.options.headers['X-Title'], 'Telegram Translator');
+  assert.equal(body.model, 'qwen/qwen3-32b');
+  assert.match(body.messages[0].content, /Indonesian/);
+});
+
+test('builds chat completion request with custom model when enabled', () => {
+  const settings = registry.normalizeSettings({
+    provider: 'openai',
+    model: 'gpt-4o-mini',
+    openaiApiKey: 'sk-openai',
+    useCustomModel: true,
+    customModel: ' gpt-custom-translation '
+  });
+
+  const request = registry.buildTranslationRequest(settings, 'Hello', 'de');
+
+  assert.equal(JSON.parse(request.options.body).model, 'gpt-custom-translation');
 });
 
 test('parses provider responses into translated text', () => {

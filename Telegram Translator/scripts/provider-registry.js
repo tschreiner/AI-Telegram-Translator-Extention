@@ -89,46 +89,151 @@
   });
 
   const LANGUAGE_NAMES = Object.freeze({
-    en: 'English',
-    es: 'Spanish',
-    fr: 'French',
-    de: 'German',
-    it: 'Italian',
-    pt: 'Portuguese',
-    ru: 'Russian',
-    ja: 'Japanese',
-    ko: 'Korean',
-    zh: 'Chinese (Simplified)',
+    af: 'Afrikaans',
+    sq: 'Albanian',
+    am: 'Amharic',
     ar: 'Arabic',
-    hi: 'Hindi',
-    tr: 'Turkish',
-    pl: 'Polish',
-    nl: 'Dutch',
-    sv: 'Swedish',
+    hy: 'Armenian',
+    az: 'Azerbaijani',
+    eu: 'Basque',
+    be: 'Belarusian',
+    bn: 'Bengali',
+    bs: 'Bosnian',
+    bg: 'Bulgarian',
+    ca: 'Catalan',
+    ceb: 'Cebuano',
+    ny: 'Chichewa',
+    'zh-CN': 'Chinese (Simplified)',
+    'zh-TW': 'Chinese (Traditional)',
+    zh: 'Chinese (Simplified)',
+    co: 'Corsican',
+    hr: 'Croatian',
+    cs: 'Czech',
     da: 'Danish',
+    nl: 'Dutch',
+    en: 'English',
+    eo: 'Esperanto',
+    et: 'Estonian',
+    tl: 'Filipino',
+    fi: 'Finnish',
+    fr: 'French',
+    fy: 'Frisian',
+    gl: 'Galician',
+    ka: 'Georgian',
+    de: 'German',
+    el: 'Greek',
+    gu: 'Gujarati',
+    ht: 'Haitian Creole',
+    ha: 'Hausa',
+    haw: 'Hawaiian',
+    he: 'Hebrew',
+    iw: 'Hebrew',
+    hi: 'Hindi',
+    hmn: 'Hmong',
+    hu: 'Hungarian',
+    is: 'Icelandic',
+    ig: 'Igbo',
+    id: 'Indonesian',
+    ga: 'Irish',
+    it: 'Italian',
+    ja: 'Japanese',
+    jw: 'Javanese',
+    kn: 'Kannada',
+    kk: 'Kazakh',
+    km: 'Khmer',
+    ko: 'Korean',
+    ku: 'Kurdish',
+    ky: 'Kyrgyz',
+    lo: 'Lao',
+    la: 'Latin',
+    lv: 'Latvian',
+    lt: 'Lithuanian',
+    lb: 'Luxembourgish',
+    mk: 'Macedonian',
+    mg: 'Malagasy',
+    ms: 'Malay',
+    ml: 'Malayalam',
+    mt: 'Maltese',
+    mi: 'Maori',
+    mr: 'Marathi',
+    mn: 'Mongolian',
+    my: 'Myanmar',
+    ne: 'Nepali',
     no: 'Norwegian',
-    fi: 'Finnish'
+    ps: 'Pashto',
+    fa: 'Persian',
+    pl: 'Polish',
+    pt: 'Portuguese',
+    pa: 'Punjabi',
+    ro: 'Romanian',
+    ru: 'Russian',
+    sm: 'Samoan',
+    gd: 'Scots Gaelic',
+    sr: 'Serbian',
+    st: 'Sesotho',
+    sn: 'Shona',
+    sd: 'Sindhi',
+    si: 'Sinhala',
+    sk: 'Slovak',
+    sl: 'Slovenian',
+    so: 'Somali',
+    es: 'Spanish',
+    su: 'Sundanese',
+    sw: 'Swahili',
+    sv: 'Swedish',
+    tg: 'Tajik',
+    ta: 'Tamil',
+    te: 'Telugu',
+    th: 'Thai',
+    tr: 'Turkish',
+    uk: 'Ukrainian',
+    ur: 'Urdu',
+    uz: 'Uzbek',
+    vi: 'Vietnamese',
+    cy: 'Welsh',
+    xh: 'Xhosa',
+    yi: 'Yiddish',
+    yo: 'Yoruba',
+    zu: 'Zulu'
   });
 
   function getProvider(providerId) {
     return PROVIDERS[providerId] || PROVIDERS.google_translate;
   }
 
+  function trimString(value) {
+    return typeof value === 'string' ? value.trim() : '';
+  }
+
+  function trimStringOrDefault(value, defaultValue) {
+    const trimmed = trimString(value);
+    return trimmed || defaultValue;
+  }
+
   function normalizeSettings(rawSettings) {
     const raw = rawSettings && typeof rawSettings === 'object' ? rawSettings : {};
-    const hasCanonicalProvider = typeof raw.provider === 'string' && Boolean(PROVIDERS[raw.provider]);
-    const legacy = hasCanonicalProvider ? null : LEGACY_SERVICE_MAP[raw.translationService];
-    const requestedProvider = hasCanonicalProvider ? raw.provider : (legacy ? legacy.provider : raw.provider);
+    const canonicalProvider = trimString(raw.provider);
+    const legacyService = trimString(raw.translationService);
+    const hasCanonicalProvider = Boolean(PROVIDERS[canonicalProvider]);
+    const legacy = hasCanonicalProvider ? null : LEGACY_SERVICE_MAP[legacyService];
+    const requestedProvider = hasCanonicalProvider ? canonicalProvider : (legacy ? legacy.provider : canonicalProvider);
     const provider = getProvider(requestedProvider).id;
     const providerConfig = getProvider(provider);
-    const requestedModel = hasCanonicalProvider ? raw.model : (legacy ? legacy.model : raw.model);
+    const requestedModel = hasCanonicalProvider ? trimString(raw.model) : (legacy ? legacy.model : trimString(raw.model));
     const model = providerConfig.defaultModel
-      ? (typeof requestedModel === 'string' ? requestedModel : providerConfig.defaultModel)
+      ? (providerConfig.models.includes(requestedModel) ? requestedModel : providerConfig.defaultModel)
       : '';
 
     return Object.assign({}, DEFAULT_SETTINGS, raw, {
       provider,
-      model
+      model,
+      targetLanguage: trimStringOrDefault(raw.targetLanguage, DEFAULT_SETTINGS.targetLanguage),
+      geminiApiKey: trimString(raw.geminiApiKey),
+      openaiApiKey: trimString(raw.openaiApiKey),
+      openrouterApiKey: trimString(raw.openrouterApiKey),
+      useCustomModel: raw.useCustomModel === true,
+      customModel: trimString(raw.customModel),
+      autoTranslateApiProviders: raw.autoTranslateApiProviders === true
     });
   }
 
@@ -177,7 +282,8 @@
   }
 
   function getLanguageName(code) {
-    return LANGUAGE_NAMES[code] || code || DEFAULT_SETTINGS.targetLanguage;
+    const languageCode = trimStringOrDefault(code, DEFAULT_SETTINGS.targetLanguage);
+    return LANGUAGE_NAMES[languageCode] || languageCode;
   }
 
   function buildPrompt(text, targetLanguage) {
@@ -205,7 +311,7 @@
     const provider = getProvider(normalized.provider);
     const apiKey = getApiKey(normalized);
     const model = getEffectiveModel(normalized);
-    const language = targetLanguage || normalized.targetLanguage;
+    const language = trimStringOrDefault(targetLanguage, normalized.targetLanguage);
 
     if (provider.id === 'google_translate') {
       const params = new URLSearchParams({
