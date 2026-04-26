@@ -474,7 +474,10 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     // Provider selection
     serviceSelect.addEventListener('change', async () => {
-        await flushPendingCustomModelSave();
+        if (customModelSaveTimeoutId) {
+            clearTimeout(customModelSaveTimeoutId);
+            customModelSaveTimeoutId = null;
+        }
 
         const provider = getCurrentProvider();
         const settings = registry.normalizeSettings(Object.assign({}, persistedSettings, {
@@ -489,9 +492,9 @@ document.addEventListener('DOMContentLoaded', async () => {
             serviceSelect.style.transform = 'scale(1)';
         }, 200);
 
-        const providerSaved = await saveSettings({ requireKey: false, showErrors: false });
-
         if (provider.id === 'google_translate') {
+            const providerSaved = await saveSettings({ requireKey: false, showErrors: false });
+
             if (providerSaved.success) {
                 showStatus('Switched to Google Translate! 🚀');
             } else {
@@ -500,11 +503,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             return;
         }
 
-        if (providerSaved.success) {
-            showStatus(`Enter or test your ${provider.label} API key before saving.`);
-        } else {
-            showStatus('Failed to update provider settings', 'error');
-        }
+        showStatus(`Enter or test your ${provider.label} API key before saving.`);
     });
 
     modelSelect.addEventListener('change', async () => {
