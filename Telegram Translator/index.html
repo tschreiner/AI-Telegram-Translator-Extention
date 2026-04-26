@@ -638,10 +638,10 @@
                 </label>
                 <div class="select-wrapper">
                     <select class="form-select" id="service-select">
-                        <option value="google_translate">🔤 Google Translate (Free)</option>
-                        <option value="gemini_flash">⚡ Gemini 2.0 Flash (API Key)</option>
-                        <option value="gemini_pro">🧠 Gemini 2.5 Pro (API Key)</option>
-                        <option value="mistral">🚀 Mistral AI (Free via OpenRouter)</option>
+                        <option value="google_translate">Google Translate (Free)</option>
+                        <option value="gemini">Gemini (API Key)</option>
+                        <option value="openai">OpenAI (API Key)</option>
+                        <option value="openrouter">OpenRouter (API Key)</option>
                     </select>
                     <div class="select-arrow">▼</div>
                 </div>
@@ -649,19 +649,18 @@
 
             <div class="api-key-section hidden" id="api-key-section">
                 <div class="form-label">
-                    🔑 Gemini API Key
-                    <span class="feature-badge">✨ 2.0 Flash</span>
+                    🔑 Provider API Key
+                    <span class="feature-badge">API Key</span>
                 </div>
                 <div class="api-input-wrapper">
                     <input type="password" class="api-input" id="api-key-input" 
-                           placeholder="Enter your Gemini 2.0 Flash API key...">
+                           placeholder="Enter your provider API key...">
                     <button type="button" class="api-toggle" id="toggle-api-key">👁️</button>
                 </div>
                 <div class="api-info">
-                    ℹ️ Get your free API key from 
-                    <a href="https://aistudio.google.com/app/apikey" target="_blank">Google AI Studio</a>
+                    ℹ️ Select Gemini, OpenAI, or OpenRouter to see setup guidance.
                     <br>
-                    <span style="color: #059669; font-weight: 600;">⚡ Faster & more accurate translations</span>
+                    <span style="color: #059669; font-weight: 600;">Run a real translation test before saving.</span>
                 </div>
                 <button type="button" class="test-button" id="test-api-key">
                     🧪 Test API Key

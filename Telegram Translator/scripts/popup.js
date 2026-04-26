@@ -133,6 +133,16 @@ document.addEventListener('DOMContentLoaded', async () => {
         return registry.normalizeSettings(autosaveSettings);
     };
 
+    const isApiKeyRemovalRequest = (draftSettings) => {
+        const provider = registry.getProvider(draftSettings.provider);
+
+        if (!provider.requiresApiKey || apiKeyInput.value.trim()) {
+            return false;
+        }
+
+        return Boolean((persistedSettings[provider.apiKeyStorageKey] || '').trim());
+    };
+
     const populateProviderOptions = () => {
         serviceSelect.innerHTML = '';
 
@@ -329,7 +339,10 @@ document.addEventListener('DOMContentLoaded', async () => {
             }
 
             const draftSettings = getCurrentSettings({ preserveBlankApiKey: !requireKey });
-            const apiKeyError = requireKey ? registry.validateApiKey(draftSettings) : null;
+            const allowApiKeyRemoval = requireKey && isApiKeyRemovalRequest(draftSettings);
+            const apiKeyError = requireKey && !allowApiKeyRemoval
+                ? registry.validateApiKey(draftSettings)
+                : null;
 
             if (apiKeyError) {
                 if (showErrors) {

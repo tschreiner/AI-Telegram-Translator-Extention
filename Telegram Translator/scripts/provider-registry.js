@@ -442,6 +442,9 @@
   function normalizeProviderError(responseOrError, providerId) {
     const provider = getProvider(providerId);
     const status = responseOrError && (responseOrError.status || (responseOrError.response && responseOrError.response.status));
+    const message = responseOrError && typeof responseOrError.message === 'string'
+      ? responseOrError.message.trim()
+      : '';
 
     if (status === 401 || status === 403) {
       if (provider.id === 'openai') {
@@ -470,8 +473,15 @@
       return new Error(provider.label + ' service is temporarily unavailable. Please try again later.');
     }
 
-    if (responseOrError && responseOrError.message) {
-      return new Error(responseOrError.message);
+    if (
+      responseOrError instanceof TypeError
+      || /networkerror|failed to fetch|load failed|network request failed/i.test(message)
+    ) {
+      return new Error('Network error while contacting ' + provider.label + '.');
+    }
+
+    if (message) {
+      return new Error(message);
     }
 
     if (status) {
