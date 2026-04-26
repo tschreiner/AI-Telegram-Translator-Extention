@@ -221,6 +221,22 @@ test('builds chat completion request with custom model when enabled', () => {
   assert.equal(JSON.parse(request.options.body).model, 'gpt-custom-translation');
 });
 
+test('test translation request uses the selected custom model', () => {
+  const settings = registry.normalizeSettings({
+    provider: 'openrouter',
+    model: 'qwen/qwen3-32b',
+    useCustomModel: true,
+    customModel: 'anthropic/claude-3.5-haiku',
+    openrouterApiKey: 'sk-or-example'
+  });
+
+  const request = registry.buildTranslationRequest(settings, 'Hello, how are you?', 'de');
+  const body = JSON.parse(request.options.body);
+
+  assert.equal(body.model, 'anthropic/claude-3.5-haiku');
+  assert.match(body.messages[0].content, /Translate this text to German/);
+});
+
 test('parses provider responses into translated text', () => {
   assert.equal(
     registry.parseProviderResponse('gemini', {
