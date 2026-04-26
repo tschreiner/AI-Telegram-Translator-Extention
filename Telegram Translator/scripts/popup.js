@@ -28,7 +28,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     let selectedLanguage = 'en';
     let allLanguageOptions = Array.from(document.querySelectorAll('.language-option'));
-    let savedSettings = registry ? registry.normalizeSettings({}) : {};
+    let persistedSettings = registry ? registry.normalizeSettings({}) : {};
     let customModelSaveTimeoutId = null;
 
     // Initialize UI animations
@@ -121,9 +121,10 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     const getCurrentProvider = () => registry.getProvider(serviceSelect.value);
 
-    const getCurrentSettings = () => {
+    const buildDraftSettings = ({ baseSettings = persistedSettings, preserveBlankApiKey = false } = {}) => {
         const provider = getCurrentProvider();
-        const rawSettings = Object.assign({}, savedSettings, {
+        const apiKeyValue = apiKeyInput.value.trim();
+        const rawSettings = Object.assign({}, baseSettings, {
             provider: serviceSelect.value,
             model: modelSelect.value,
             useCustomModel: customModelToggle.checked,
@@ -132,11 +133,24 @@ document.addEventListener('DOMContentLoaded', async () => {
             targetLanguage: selectedLanguage
         });
 
-        if (provider.requiresApiKey) {
-            rawSettings[provider.apiKeyStorageKey] = apiKeyInput.value.trim();
+        if (provider.requiresApiKey && (apiKeyValue || !preserveBlankApiKey)) {
+            rawSettings[provider.apiKeyStorageKey] = apiKeyValue;
         }
 
         return registry.normalizeSettings(rawSettings);
+    };
+
+    const getCurrentSettings = (options) => buildDraftSettings(options);
+
+    const getAutosaveSettings = (draftSettings) => {
+        if (registry.validateApiKey(draftSettings) === null) {
+            return draftSettings;
+        }
+
+        return registry.normalizeSettings(Object.assign({}, persistedSettings, {
+            targetLanguage: draftSettings.targetLanguage,
+            autoTranslateApiProviders: draftSettings.autoTranslateApiProviders
+        }));
     };
 
     const populateProviderOptions = () => {
@@ -260,8 +274,8 @@ document.addEventListener('DOMContentLoaded', async () => {
         const storagePayload = buildStoragePayload(settings);
 
         await chrome.storage.sync.set(storagePayload);
-        savedSettings = pickCanonicalSettings(storagePayload);
-        return savedSettings;
+        persistedSettings = pickCanonicalSettings(storagePayload);
+        return persistedSettings;
     };
 
     // Toggle API key visibility
@@ -284,7 +298,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             const settings = registry.normalizeSettings(rawSettings);
             const normalizedStoragePayload = buildStoragePayload(settings);
 
-            savedSettings = pickCanonicalSettings(settings);
+            persistedSettings = pickCanonicalSettings(settings);
             renderSettings(settings);
 
             if (!storagePayloadMatches(
@@ -332,8 +346,8 @@ document.addEventListener('DOMContentLoaded', async () => {
                 customModelSaveTimeoutId = null;
             }
 
-            const settings = getCurrentSettings();
-            const apiKeyError = requireKey ? registry.validateApiKey(settings) : null;
+            const draftSettings = getCurrentSettings({ preserveBlankApiKey: !requireKey });
+            const apiKeyError = requireKey ? registry.validateApiKey(draftSettings) : null;
 
             if (apiKeyError) {
                 if (showErrors) {
@@ -341,17 +355,18 @@ document.addEventListener('DOMContentLoaded', async () => {
                     apiKeyInput.focus();
                     apiKeyInput.style.borderColor = '#ef4444';
                 }
-                return false;
+                return { success: false, errorShown: showErrors };
             }
 
-            await persistSettings(settings);
-            return true;
+            const settingsToPersist = requireKey ? draftSettings : getAutosaveSettings(draftSettings);
+            await persistSettings(settingsToPersist);
+            return { success: true, errorShown: false };
         } catch (error) {
             console.error('Error saving settings:', error);
             if (showErrors) {
                 showStatus('Error saving settings', 'error');
             }
-            return false;
+            return { success: false, errorShown: showErrors };
         }
     };
 
@@ -454,7 +469,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         await flushPendingCustomModelSave();
 
         const provider = getCurrentProvider();
-        const settings = registry.normalizeSettings(Object.assign({}, savedSettings, {
+        const settings = registry.normalizeSettings(Object.assign({}, persistedSettings, {
             provider: provider.id
         }));
 
@@ -469,7 +484,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         const providerSaved = await saveSettings({ requireKey: false, showErrors: false });
 
         if (provider.id === 'google_translate') {
-            if (providerSaved) {
+            if (providerSaved.success) {
                 showStatus('Switched to Google Translate! 🚀');
             } else {
                 showStatus('Failed to update provider settings', 'error');
@@ -477,7 +492,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             return;
         }
 
-        if (providerSaved) {
+        if (providerSaved.success) {
             showStatus(`Enter or test your ${provider.label} API key before saving.`);
         } else {
             showStatus('Failed to update provider settings', 'error');
@@ -523,10 +538,10 @@ document.addEventListener('DOMContentLoaded', async () => {
                 chip.style.transform = 'scale(1)';
             }, 200);
 
-                if (await saveSettings({ requireKey: false, showErrors: false })) {
-                    const langName = chip.textContent;
-                    showStatus(`Language set to ${langName}! 🌍`);
-                }
+            if ((await saveSettings({ requireKey: false, showErrors: false })).success) {
+                const langName = chip.textContent;
+                showStatus(`Language set to ${langName}! 🌍`);
+            }
         });
     });
 
@@ -543,7 +558,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                     e.target.style.transform = 'scale(1)';
                 }, 200);
 
-                if (await saveSettings({ requireKey: false, showErrors: false })) {
+                if ((await saveSettings({ requireKey: false, showErrors: false })).success) {
                     const langName = e.target.textContent;
                     showStatus(`Language updated to ${langName}! 🎯`);
                 }
@@ -566,7 +581,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     // API key testing
     testApiKey.addEventListener('click', async () => {
-        const settings = getCurrentSettings();
+        const settings = getCurrentSettings({ preserveBlankApiKey: false });
         const apiKeyError = registry.validateApiKey(settings);
 
         if (apiKeyError) {
@@ -609,14 +624,18 @@ document.addEventListener('DOMContentLoaded', async () => {
         saveButton.style.transform = 'scale(0.98)';
         saveButton.innerHTML = '💾 Saving...';
 
-        if (await saveSettings({ requireKey: true, showErrors: true })) {
+        const saveResult = await saveSettings({ requireKey: true, showErrors: true });
+
+        if (saveResult.success) {
             showStatus('Settings saved successfully! 🎉');
             saveButton.innerHTML = '✅ Saved!';
             setTimeout(() => {
                 saveButton.innerHTML = '💾 Save Settings';
             }, 1500);
         } else {
-            showStatus('Failed to save settings 😞', 'error');
+            if (!saveResult.errorShown) {
+                showStatus('Failed to save settings 😞', 'error');
+            }
             saveButton.innerHTML = '❌ Error';
             setTimeout(() => {
                 saveButton.innerHTML = '💾 Save Settings';
