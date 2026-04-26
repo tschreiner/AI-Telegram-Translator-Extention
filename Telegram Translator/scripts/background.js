@@ -1,12 +1,13 @@
 importScripts('provider-registry.js');
 
 const registry = self.TranslatorProviderRegistry;
+const LEGACY_TRANSLATION_SERVICE_KEY = 'translationService';
 
 if (!registry) {
   throw new Error('TranslatorProviderRegistry failed to load.');
 }
 
-const SETTINGS_STORAGE_KEYS = Object.keys(registry.DEFAULT_SETTINGS).concat('translationService');
+const SETTINGS_STORAGE_KEYS = Object.keys(registry.DEFAULT_SETTINGS).concat(LEGACY_TRANSLATION_SERVICE_KEY);
 
 console.log('Background service worker started.');
 
@@ -20,13 +21,36 @@ function pickCanonicalSettings(settings) {
   return canonical;
 }
 
+function settingsMatchStoredValues(storedSettings, canonicalSettings) {
+  return Object.keys(registry.DEFAULT_SETTINGS).every((key) => storedSettings[key] === canonicalSettings[key]);
+}
+
+async function migrateStoredSettingsIfNeeded(storedSettings, canonicalSettings) {
+  const hasLegacyTranslationService = typeof storedSettings[LEGACY_TRANSLATION_SERVICE_KEY] === 'string'
+    && storedSettings[LEGACY_TRANSLATION_SERVICE_KEY].trim() !== '';
+
+  if (!hasLegacyTranslationService && settingsMatchStoredValues(storedSettings, canonicalSettings)) {
+    return;
+  }
+
+  try {
+    await chrome.storage.sync.set(canonicalSettings);
+
+    if (hasLegacyTranslationService) {
+      await chrome.storage.sync.remove(LEGACY_TRANSLATION_SERVICE_KEY);
+    }
+  } catch (error) {
+    console.warn('Unable to persist migrated translator settings:', error);
+  }
+}
+
 async function getSettings() {
   try {
     const storedSettings = await chrome.storage.sync.get(SETTINGS_STORAGE_KEYS);
     const normalizedSettings = registry.normalizeSettings(storedSettings);
     const canonicalSettings = pickCanonicalSettings(normalizedSettings);
 
-    await chrome.storage.sync.set(canonicalSettings);
+    await migrateStoredSettingsIfNeeded(storedSettings, canonicalSettings);
 
     return canonicalSettings;
   } catch (error) {

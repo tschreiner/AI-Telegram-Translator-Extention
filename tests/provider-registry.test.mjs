@@ -4,10 +4,12 @@ import test from 'node:test';
 import vm from 'node:vm';
 import registry from '../Telegram Translator/scripts/provider-registry.js';
 
-function loadBackgroundWorker(initialStorage, fetchImpl) {
+function loadBackgroundWorker(initialStorage, fetchImpl, options = {}) {
   const storage = Object.assign({}, initialStorage);
   const setCalls = [];
+  const removeCalls = [];
   let messageListener = null;
+  let setCallCount = 0;
   const context = vm.createContext({
     console,
     fetch: fetchImpl,
@@ -37,8 +39,22 @@ function loadBackgroundWorker(initialStorage, fetchImpl) {
             return Object.assign({}, storage);
           },
           async set(values) {
+            setCallCount += 1;
+            if (typeof options.failSetPredicate === 'function' && options.failSetPredicate(values, setCallCount)) {
+              throw new Error('sync write failed');
+            }
+
             setCalls.push(Object.assign({}, values));
             Object.assign(storage, values);
+          },
+          async remove(keys) {
+            const keyList = Array.isArray(keys) ? keys : [keys];
+
+            removeCalls.push(keyList.slice());
+
+            for (const key of keyList) {
+              delete storage[key];
+            }
           }
         }
       },
@@ -67,6 +83,7 @@ function loadBackgroundWorker(initialStorage, fetchImpl) {
     context,
     storage,
     setCalls,
+    removeCalls,
     sendMessage(request) {
       return new Promise((resolve) => {
         const asyncResponse = messageListener(request, {}, resolve);
@@ -165,6 +182,33 @@ test('background settings migration preserves legacy-only Gemini selection', asy
   assert.equal(settings.targetLanguage, 'de');
   assert.equal(worker.storage.provider, 'gemini');
   assert.equal(worker.storage.model, 'gemini-2.5-flash-lite');
+});
+
+test('background getSettings keeps normalized settings when sync migration write fails', async () => {
+  const worker = loadBackgroundWorker(
+    {
+      translationService: 'gemini_flash',
+      geminiApiKey: 'AIza-example',
+      targetLanguage: 'de'
+    },
+    async () => ({
+      ok: true,
+      json: async () => ({})
+    }),
+    {
+      failSetPredicate(values) {
+        return Object.prototype.hasOwnProperty.call(values, 'provider');
+      }
+    }
+  );
+
+  const settings = await worker.context.getSettings();
+
+  assert.equal(settings.provider, 'gemini');
+  assert.equal(settings.model, 'gemini-2.5-flash-lite');
+  assert.equal(settings.targetLanguage, 'de');
+  assert.equal(worker.storage.translationService, 'gemini_flash');
+  assert.equal(worker.storage.provider, undefined);
 });
 
 test('normalizes booleans, strings, API keys, and custom model values safely', () => {
@@ -392,4 +436,8 @@ test('normalizes common HTTP provider errors', () => {
   assert.equal(registry.normalizeProviderError({ status: 401 }, 'openai').message, 'Invalid or unauthorized OpenAI API key.');
   assert.equal(registry.normalizeProviderError({ status: 429 }, 'gemini').message, 'Gemini quota or rate limit exceeded. Please try again later.');
   assert.equal(registry.normalizeProviderError({ status: 404 }, 'openrouter').message, 'OpenRouter model was not found or is unavailable.');
+  assert.equal(
+    registry.normalizeProviderError(new TypeError('Failed to fetch'), 'openai').message,
+    'Network error while contacting OpenAI.'
+  );
 });
