@@ -142,9 +142,17 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     const getCurrentSettings = (options) => buildDraftSettings(options);
 
+    const applyPersistedApiKeys = (settings) => registry.normalizeSettings(Object.assign({}, settings, {
+        geminiApiKey: persistedSettings.geminiApiKey,
+        openaiApiKey: persistedSettings.openaiApiKey,
+        openrouterApiKey: persistedSettings.openrouterApiKey
+    }));
+
     const getAutosaveSettings = (draftSettings) => {
-        if (registry.validateApiKey(draftSettings) === null) {
-            return draftSettings;
+        const autosaveCandidate = applyPersistedApiKeys(draftSettings);
+
+        if (registry.validateApiKey(autosaveCandidate) === null) {
+            return autosaveCandidate;
         }
 
         return registry.normalizeSettings(Object.assign({}, persistedSettings, {
