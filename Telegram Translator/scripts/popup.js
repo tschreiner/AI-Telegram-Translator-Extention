@@ -142,23 +142,19 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     const getCurrentSettings = (options) => buildDraftSettings(options);
 
-    const applyPersistedApiKeys = (settings) => registry.normalizeSettings(Object.assign({}, settings, {
-        geminiApiKey: persistedSettings.geminiApiKey,
-        openaiApiKey: persistedSettings.openaiApiKey,
-        openrouterApiKey: persistedSettings.openrouterApiKey
-    }));
-
     const getAutosaveSettings = (draftSettings) => {
-        const autosaveCandidate = applyPersistedApiKeys(draftSettings);
-
-        if (registry.validateApiKey(autosaveCandidate) === null) {
-            return autosaveCandidate;
-        }
-
-        return registry.normalizeSettings(Object.assign({}, persistedSettings, {
+        const autosaveSettings = Object.assign({}, persistedSettings, {
             targetLanguage: draftSettings.targetLanguage,
             autoTranslateApiProviders: draftSettings.autoTranslateApiProviders
-        }));
+        });
+
+        if (draftSettings.provider === persistedSettings.provider) {
+            autosaveSettings.model = draftSettings.model;
+            autosaveSettings.useCustomModel = draftSettings.useCustomModel;
+            autosaveSettings.customModel = draftSettings.customModel;
+        }
+
+        return registry.normalizeSettings(autosaveSettings);
     };
 
     const populateProviderOptions = () => {
