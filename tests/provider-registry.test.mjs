@@ -6,6 +6,38 @@ test('attaches registry to the approved global name', () => {
   assert.equal(globalThis.TranslatorProviderRegistry, registry);
 });
 
+test('exposes provider metadata using the downstream UI contract', () => {
+  const googleTranslate = registry.getProvider('google_translate');
+  assert.equal(googleTranslate.label, 'Google Translate');
+  assert.equal(googleTranslate.requiresApiKey, false);
+  assert.equal(googleTranslate.apiKeyStorageKey, '');
+  assert.equal(googleTranslate.supportsCustomModel, false);
+  assert.deepEqual(googleTranslate.models, []);
+
+  for (const providerId of ['gemini', 'openai', 'openrouter']) {
+    const provider = registry.getProvider(providerId);
+
+    assert.equal(typeof provider.label, 'string');
+    assert.equal(typeof provider.description, 'string');
+    assert.equal(provider.requiresApiKey, true);
+    assert.equal(typeof provider.apiKeyStorageKey, 'string');
+    assert.equal(typeof provider.defaultModel, 'string');
+    assert.equal(provider.supportsCustomModel, true);
+    assert.ok(provider.models.length > 0);
+
+    for (const model of provider.models) {
+      assert.equal(typeof model.id, 'string');
+      assert.equal(typeof model.label, 'string');
+      assert.equal(typeof model.badge, 'string');
+    }
+  }
+
+  assert.equal(registry.getProvider('gemini').label, 'Gemini');
+  assert.equal(registry.getProvider('gemini').requiresApiKey, true);
+  assert.equal(registry.getProvider('gemini').apiKeyStorageKey, 'geminiApiKey');
+  assert.deepEqual(Object.keys(registry.getProvider('gemini').models[0]), ['id', 'label', 'badge']);
+});
+
 test('migrates legacy Gemini Flash settings to Gemini Flash Lite', () => {
   const settings = registry.normalizeSettings({
     translationService: 'gemini_flash',

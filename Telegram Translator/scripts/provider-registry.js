@@ -9,51 +9,63 @@
 })(typeof globalThis !== 'undefined' ? globalThis : this, function () {
   'use strict';
 
+  function createModel(id, label, badge) {
+    return Object.freeze({ id, label, badge });
+  }
+
   const PROVIDERS = Object.freeze({
     google_translate: Object.freeze({
       id: 'google_translate',
-      name: 'Google Translate',
-      apiKeyField: '',
+      label: 'Google Translate',
+      description: 'Free public Google Translate endpoint.',
+      requiresApiKey: false,
+      apiKeyStorageKey: '',
       defaultModel: '',
-      models: Object.freeze([]),
-      supportsCustomModel: false
+      supportsCustomModel: false,
+      models: Object.freeze([])
     }),
     gemini: Object.freeze({
       id: 'gemini',
-      name: 'Gemini',
-      apiKeyField: 'geminiApiKey',
+      label: 'Gemini',
+      description: 'Google Gemini models via the Gemini API.',
+      requiresApiKey: true,
+      apiKeyStorageKey: 'geminiApiKey',
       defaultModel: 'gemini-2.5-flash-lite',
+      supportsCustomModel: true,
       models: Object.freeze([
-        'gemini-2.5-flash-lite',
-        'gemini-2.5-flash',
-        'gemini-2.5-pro'
-      ]),
-      supportsCustomModel: true
+        createModel('gemini-2.5-flash-lite', 'Gemini 2.5 Flash Lite', 'Fast'),
+        createModel('gemini-2.5-flash', 'Gemini 2.5 Flash', 'Balanced'),
+        createModel('gemini-2.5-pro', 'Gemini 2.5 Pro', 'Pro')
+      ])
     }),
     openai: Object.freeze({
       id: 'openai',
-      name: 'OpenAI',
-      apiKeyField: 'openaiApiKey',
+      label: 'OpenAI',
+      description: 'OpenAI chat completion models.',
+      requiresApiKey: true,
+      apiKeyStorageKey: 'openaiApiKey',
       defaultModel: 'gpt-4o-mini',
+      supportsCustomModel: true,
       models: Object.freeze([
-        'gpt-4o-mini',
-        'gpt-4.1-mini',
-        'gpt-5-mini'
-      ]),
-      supportsCustomModel: true
+        createModel('gpt-4o-mini', 'GPT-4o mini', 'Fast'),
+        createModel('gpt-4.1-mini', 'GPT-4.1 mini', 'Balanced'),
+        createModel('gpt-5-mini', 'GPT-5 mini', 'Latest')
+      ])
     }),
     openrouter: Object.freeze({
       id: 'openrouter',
-      name: 'OpenRouter',
-      apiKeyField: 'openrouterApiKey',
+      label: 'OpenRouter',
+      description: 'OpenRouter-hosted models, including free and third-party options.',
+      requiresApiKey: true,
+      apiKeyStorageKey: 'openrouterApiKey',
       defaultModel: 'google/gemma-3-27b-it:free',
+      supportsCustomModel: true,
       models: Object.freeze([
-        'google/gemma-3-27b-it:free',
-        'qwen/qwen3-32b',
-        'google/gemini-2.5-flash-lite',
-        'openai/gpt-4o-mini'
-      ]),
-      supportsCustomModel: true
+        createModel('google/gemma-3-27b-it:free', 'Gemma 3 27B IT', 'Free'),
+        createModel('qwen/qwen3-32b', 'Qwen3 32B', 'Reasoning'),
+        createModel('google/gemini-2.5-flash-lite', 'Gemini 2.5 Flash Lite', 'Fast'),
+        createModel('openai/gpt-4o-mini', 'GPT-4o mini', 'OpenAI')
+      ])
     })
   });
 
@@ -210,6 +222,12 @@
     return trimmed || defaultValue;
   }
 
+  function providerHasModel(provider, modelId) {
+    return provider.models.some(function (model) {
+      return model.id === modelId;
+    });
+  }
+
   function normalizeSettings(rawSettings) {
     const raw = rawSettings && typeof rawSettings === 'object' ? rawSettings : {};
     const canonicalProvider = trimString(raw.provider);
@@ -221,7 +239,7 @@
     const providerConfig = getProvider(provider);
     const requestedModel = hasCanonicalProvider ? trimString(raw.model) : (legacy ? legacy.model : trimString(raw.model));
     const model = providerConfig.defaultModel
-      ? (providerConfig.models.includes(requestedModel) ? requestedModel : providerConfig.defaultModel)
+      ? (providerHasModel(providerConfig, requestedModel) ? requestedModel : providerConfig.defaultModel)
       : '';
 
     return Object.assign({}, DEFAULT_SETTINGS, raw, {
@@ -251,7 +269,7 @@
       return customModel;
     }
 
-    if (provider.models.includes(selectedModel)) {
+    if (providerHasModel(provider, selectedModel)) {
       return selectedModel;
     }
 
@@ -262,11 +280,11 @@
     const normalized = normalizeSettings(settings);
     const provider = getProvider(normalized.provider);
 
-    if (!provider.apiKeyField) {
+    if (!provider.requiresApiKey) {
       return '';
     }
 
-    const apiKey = normalized[provider.apiKeyField];
+    const apiKey = normalized[provider.apiKeyStorageKey];
     return typeof apiKey === 'string' ? apiKey.trim() : '';
   }
 
@@ -274,11 +292,11 @@
     const normalized = normalizeSettings(settings);
     const provider = getProvider(normalized.provider);
 
-    if (!provider.apiKeyField || getApiKey(normalized)) {
+    if (!provider.requiresApiKey || getApiKey(normalized)) {
       return null;
     }
 
-    return new Error(provider.name + ' API key is required.');
+    return new Error(provider.label + ' API key is required.');
   }
 
   function getLanguageName(code) {
@@ -418,7 +436,7 @@
       return translatedText.trim();
     }
 
-    throw new Error('Unexpected response format from ' + provider.name + '.');
+    throw new Error('Unexpected response format from ' + provider.label + '.');
   }
 
   function normalizeProviderError(responseOrError, providerId) {
@@ -438,18 +456,18 @@
     }
 
     if (status === 429) {
-      return new Error(provider.name + ' quota or rate limit exceeded. Please try again later.');
+      return new Error(provider.label + ' quota or rate limit exceeded. Please try again later.');
     }
 
     if (status === 404) {
       if (provider.id === 'openrouter') {
         return new Error('OpenRouter model was not found or is unavailable.');
       }
-      return new Error(provider.name + ' model was not found or is unavailable.');
+      return new Error(provider.label + ' model was not found or is unavailable.');
     }
 
     if (status >= 500) {
-      return new Error(provider.name + ' service is temporarily unavailable. Please try again later.');
+      return new Error(provider.label + ' service is temporarily unavailable. Please try again later.');
     }
 
     if (responseOrError && responseOrError.message) {
@@ -457,10 +475,10 @@
     }
 
     if (status) {
-      return new Error(provider.name + ' request failed with status ' + status + '.');
+      return new Error(provider.label + ' request failed with status ' + status + '.');
     }
 
-    return new Error(provider.name + ' request failed.');
+    return new Error(provider.label + ' request failed.');
   }
 
   return Object.freeze({
