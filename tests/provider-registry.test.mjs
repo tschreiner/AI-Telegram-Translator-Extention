@@ -2,6 +2,10 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import registry from '../Telegram Translator/scripts/provider-registry.js';
 
+test('attaches registry to the approved global name', () => {
+  assert.equal(globalThis.TranslatorProviderRegistry, registry);
+});
+
 test('migrates legacy Gemini Flash settings to Gemini Flash Lite', () => {
   const settings = registry.normalizeSettings({
     translationService: 'gemini_flash',
@@ -25,6 +29,17 @@ test('migrates legacy Mistral settings to OpenRouter free model', () => {
   assert.equal(settings.provider, 'openrouter');
   assert.equal(settings.model, 'google/gemma-3-27b-it:free');
   assert.equal(settings.openrouterApiKey, 'sk-or-example');
+});
+
+test('canonical provider settings win over stale legacy translationService', () => {
+  const settings = registry.normalizeSettings({
+    translationService: 'gemini_flash',
+    provider: 'openai',
+    model: 'gpt-4o-mini'
+  });
+
+  assert.equal(settings.provider, 'openai');
+  assert.equal(settings.model, 'gpt-4o-mini');
 });
 
 test('uses custom model when enabled and non-empty', () => {

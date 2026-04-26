@@ -5,7 +5,7 @@
     module.exports = registry;
   }
 
-  root.ProviderRegistry = registry;
+  root.TranslatorProviderRegistry = registry;
 })(typeof globalThis !== 'undefined' ? globalThis : this, function () {
   'use strict';
 
@@ -116,11 +116,12 @@
 
   function normalizeSettings(rawSettings) {
     const raw = rawSettings && typeof rawSettings === 'object' ? rawSettings : {};
-    const legacy = LEGACY_SERVICE_MAP[raw.translationService];
-    const requestedProvider = legacy ? legacy.provider : raw.provider;
+    const hasCanonicalProvider = typeof raw.provider === 'string' && Boolean(PROVIDERS[raw.provider]);
+    const legacy = hasCanonicalProvider ? null : LEGACY_SERVICE_MAP[raw.translationService];
+    const requestedProvider = hasCanonicalProvider ? raw.provider : (legacy ? legacy.provider : raw.provider);
     const provider = getProvider(requestedProvider).id;
     const providerConfig = getProvider(provider);
-    const requestedModel = legacy ? legacy.model : raw.model;
+    const requestedModel = hasCanonicalProvider ? raw.model : (legacy ? legacy.model : raw.model);
     const model = providerConfig.defaultModel
       ? (typeof requestedModel === 'string' ? requestedModel : providerConfig.defaultModel)
       : '';
