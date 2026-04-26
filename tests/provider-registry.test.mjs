@@ -1,6 +1,83 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
+import vm from 'node:vm';
 import registry from '../Telegram Translator/scripts/provider-registry.js';
+
+function loadBackgroundWorker(initialStorage, fetchImpl) {
+  const storage = Object.assign({}, initialStorage);
+  const setCalls = [];
+  let messageListener = null;
+  const context = vm.createContext({
+    console,
+    fetch: fetchImpl,
+    URLSearchParams,
+    chrome: {
+      storage: {
+        sync: {
+          async get(keys) {
+            if (Array.isArray(keys)) {
+              return keys.reduce((values, key) => {
+                if (Object.prototype.hasOwnProperty.call(storage, key)) {
+                  values[key] = storage[key];
+                }
+
+                return values;
+              }, {});
+            }
+
+            if (typeof keys === 'string') {
+              return Object.prototype.hasOwnProperty.call(storage, keys) ? { [keys]: storage[keys] } : {};
+            }
+
+            if (keys && typeof keys === 'object') {
+              return Object.assign({}, keys, storage);
+            }
+
+            return Object.assign({}, storage);
+          },
+          async set(values) {
+            setCalls.push(Object.assign({}, values));
+            Object.assign(storage, values);
+          }
+        }
+      },
+      runtime: {
+        onMessage: {
+          addListener(listener) {
+            messageListener = listener;
+          }
+        }
+      }
+    }
+  });
+
+  context.self = context;
+  context.importScripts = (...scriptNames) => {
+    for (const scriptName of scriptNames) {
+      const source = readFileSync(new URL(`../Telegram Translator/scripts/${scriptName}`, import.meta.url), 'utf8');
+      vm.runInContext(source, context, { filename: scriptName });
+    }
+  };
+
+  const backgroundSource = readFileSync(new URL('../Telegram Translator/scripts/background.js', import.meta.url), 'utf8');
+  vm.runInContext(backgroundSource, context, { filename: 'background.js' });
+
+  return {
+    context,
+    storage,
+    setCalls,
+    sendMessage(request) {
+      return new Promise((resolve) => {
+        const asyncResponse = messageListener(request, {}, resolve);
+
+        if (asyncResponse !== true) {
+          resolve(undefined);
+        }
+      });
+    }
+  };
+}
 
 test('attaches registry to the approved global name', () => {
   assert.equal(globalThis.TranslatorProviderRegistry, registry);
@@ -72,6 +149,22 @@ test('canonical provider settings win over stale legacy translationService', () 
 
   assert.equal(settings.provider, 'openai');
   assert.equal(settings.model, 'gpt-4o-mini');
+});
+
+test('background settings migration preserves legacy-only Gemini selection', async () => {
+  const worker = loadBackgroundWorker({
+    translationService: 'gemini_flash',
+    geminiApiKey: 'AIza-example',
+    targetLanguage: 'de'
+  });
+
+  const settings = await worker.context.getSettings();
+
+  assert.equal(settings.provider, 'gemini');
+  assert.equal(settings.model, 'gemini-2.5-flash-lite');
+  assert.equal(settings.targetLanguage, 'de');
+  assert.equal(worker.storage.provider, 'gemini');
+  assert.equal(worker.storage.model, 'gemini-2.5-flash-lite');
 });
 
 test('normalizes booleans, strings, API keys, and custom model values safely', () => {
@@ -235,6 +328,39 @@ test('test translation request uses the selected custom model', () => {
 
   assert.equal(body.model, 'anthropic/claude-3.5-haiku');
   assert.match(body.messages[0].content, /Translate this text to German/);
+});
+
+test('background test translation request returns success response shape', async () => {
+  const worker = loadBackgroundWorker({}, async () => ({
+    ok: true,
+    async json() {
+      return {
+        choices: [
+          {
+            message: {
+              content: 'Hallo, wie geht es dir?'
+            }
+          }
+        ]
+      };
+    }
+  }));
+
+  const response = await worker.sendMessage({
+    type: 'TEST_TRANSLATION_REQUEST',
+    targetLanguage: 'de',
+    settings: {
+      provider: 'openai',
+      model: 'gpt-4o-mini',
+      openaiApiKey: 'sk-openai'
+    }
+  });
+
+  assert.equal(response.type, 'TEST_TRANSLATION_RESPONSE');
+  assert.equal(response.provider, 'openai');
+  assert.equal(response.model, 'gpt-4o-mini');
+  assert.equal(response.translatedText, 'Hallo, wie geht es dir?');
+  assert.equal(response.success, true);
 });
 
 test('parses provider responses into translated text', () => {
