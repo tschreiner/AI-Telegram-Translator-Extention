@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "AI Telegram Translator",
   "version": "3.5.0",
-  "description": "Instantly translate Telegram messages with AI. Supports Google Translate, Gemini (2.0 Flash & 2.5 Pro), and Mistral. Customizable and easy to use.",
+  "description": "Instantly translate Telegram messages with AI. Supports Google Translate, Gemini, OpenAI, and OpenRouter. Customizable and easy to use.",
   
   "permissions": [
     "storage"
@@ -28,7 +28,7 @@
         "https://web.telegram.org/z/*"
       ],
       "css": [ "styles/main.css" ],
-      "js": [ "scripts/content.js" ],
+      "js": [ "scripts/provider-registry.js", "scripts/content.js" ],
       "run_at": "document_end"
     }
   ],
