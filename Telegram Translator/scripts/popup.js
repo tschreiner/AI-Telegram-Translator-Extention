@@ -55,7 +55,9 @@ document.addEventListener('DOMContentLoaded', async () => {
         return;
     }
 
-    const STORAGE_KEYS = Object.keys(registry.DEFAULT_SETTINGS).concat('translationService');
+    const CANONICAL_STORAGE_KEYS = Object.keys(registry.DEFAULT_SETTINGS);
+    const LEGACY_TRANSLATION_SERVICE_KEY = 'translationService';
+    const STORAGE_KEYS = CANONICAL_STORAGE_KEYS.concat(LEGACY_TRANSLATION_SERVICE_KEY);
     const API_HELP_LINKS = {
         gemini: {
             label: 'Google AI Studio',
@@ -84,40 +86,14 @@ document.addEventListener('DOMContentLoaded', async () => {
         return canonical;
     };
 
-    const getCompatibilityTranslationService = (settings) => {
-        const normalized = registry.normalizeSettings(settings);
-        const effectiveModel = registry.getEffectiveModel(normalized);
+    const buildStoragePayload = (settings) => pickCanonicalSettings(registry.normalizeSettings(settings));
 
-        if (normalized.provider === 'google_translate') {
-            return 'google_translate';
-        }
+    const buildComparableStoragePayload = (rawSettings) => pickCanonicalSettings(registry.normalizeSettings(rawSettings));
 
-        if (normalized.provider === 'gemini') {
-            return effectiveModel === 'gemini-2.5-pro' ? 'gemini_pro' : 'gemini_flash';
-        }
+    const storagePayloadMatches = (left, right) => CANONICAL_STORAGE_KEYS.every((key) => left[key] === right[key]);
 
-        return 'mistral';
-    };
-
-    const buildStoragePayload = (settings) => {
-        const canonicalSettings = pickCanonicalSettings(registry.normalizeSettings(settings));
-
-        return Object.assign({}, canonicalSettings, {
-            translationService: getCompatibilityTranslationService(canonicalSettings)
-        });
-    };
-
-    const buildComparableStoragePayload = (rawSettings) => Object.assign(
-        {},
-        pickCanonicalSettings(registry.normalizeSettings(rawSettings)),
-        {
-            translationService: typeof rawSettings.translationService === 'string'
-                ? rawSettings.translationService.trim()
-                : ''
-        }
-    );
-
-    const storagePayloadMatches = (left, right) => STORAGE_KEYS.every((key) => left[key] === right[key]);
+    const hasLegacyTranslationService = (settings) => typeof settings.translationService === 'string'
+        && settings.translationService.trim() !== '';
 
     const getCurrentProvider = () => registry.getProvider(serviceSelect.value);
 
@@ -278,6 +254,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         const storagePayload = buildStoragePayload(settings);
 
         await chrome.storage.sync.set(storagePayload);
+        await chrome.storage.sync.remove(LEGACY_TRANSLATION_SERVICE_KEY);
         persistedSettings = pickCanonicalSettings(storagePayload);
         return persistedSettings;
     };
@@ -308,8 +285,9 @@ document.addEventListener('DOMContentLoaded', async () => {
             if (!storagePayloadMatches(
                 buildComparableStoragePayload(rawSettings),
                 normalizedStoragePayload
-            )) {
+            ) || hasLegacyTranslationService(rawSettings)) {
                 await chrome.storage.sync.set(normalizedStoragePayload);
+                await chrome.storage.sync.remove(LEGACY_TRANSLATION_SERVICE_KEY);
             }
         } catch (error) {
             console.error('Error loading settings:', error);
