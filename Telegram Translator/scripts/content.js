@@ -6,10 +6,12 @@ const ROOT_SELECTOR = '.MessageList';
 const MESSAGE_CONTAINER_SELECTOR = '.Message.message-list-item';
 const MESSAGE_CONTENT_SELECTOR = '.message-content';
 const TEXT_CONTENT_SELECTOR = '.text-content';
+const providerRegistry = window.TranslatorProviderRegistry;
 
 const TRANSLATION_ATTRIBUTE = 'data-translated';
 const PROCESSING_ATTRIBUTE = 'data-processing';
 const MESSAGE_ID_ATTRIBUTE = 'data-message-id';
+const DEFAULT_STORAGE_SETTINGS = { ...providerRegistry.DEFAULT_SETTINGS, translationService: '' };
 
 // === GLOBAL VARIABLES ===
 let messageCounter = 0;
@@ -59,6 +61,28 @@ function getCurrentChatId() {
     return chatTitle ? `${url}_${chatTitle.textContent}` : url;
 }
 
+function getStoredTranslatorSettings(callback) {
+    chrome.storage.sync.get(DEFAULT_STORAGE_SETTINGS, (result) => {
+        callback(providerRegistry.normalizeSettings(result));
+    });
+}
+
+function shouldAutoTranslate(settings) {
+    return settings.provider === 'google_translate' || settings.autoTranslateApiProviders;
+}
+
+function getProviderButtonIcon(providerLabel) {
+    if (providerLabel === 'OpenAI') {
+        return '🤖';
+    }
+
+    if (providerLabel === 'Gemini') {
+        return '✨';
+    }
+
+    return '🌐';
+}
+
 // === CORE TRANSLATION FUNCTIONS ===
 
 /**
@@ -74,16 +98,13 @@ function requestTranslation(messageBubble) {
     const cleanText = getCleanMessageText(textElement);
     if (!cleanText || cleanText.length < 2) return;
     
-    // Check which translation service is being used
-    chrome.storage.sync.get(['translationService'], (result) => {
-        const service = result.translationService || 'google_translate';
-        
-        if (service === 'google_translate') {
-            // Auto-translate for Google Translate (free)
+    getStoredTranslatorSettings((settings) => {
+        const provider = providerRegistry.getProvider(settings.provider);
+
+        if (shouldAutoTranslate(settings)) {
             performTranslation(messageBubble, cleanText);
         } else {
-            // Show translate button for Mistral and Gemini services (API services)
-            showTranslateButton(messageBubble, cleanText, service);
+            showTranslateButton(messageBubble, cleanText, provider.label);
         }
     });
 }
@@ -114,9 +135,9 @@ function performTranslation(messageBubble, cleanText) {
 }
 
 /**
- * Show translate button for API services (Mistral/Gemini)
+ * Show translate button for API providers
  */
-function showTranslateButton(messageBubble, cleanText, service) {
+function showTranslateButton(messageBubble, cleanText, providerLabel) {
     // Check if already processed
     if (messageBubble.hasAttribute(PROCESSING_ATTRIBUTE) || messageBubble.hasAttribute(TRANSLATION_ATTRIBUTE)) {
         return;
@@ -141,18 +162,13 @@ function showTranslateButton(messageBubble, cleanText, service) {
     // Create translate button
     const translateButton = document.createElement('div');
     translateButton.className = 'translate-button';
-    translateButton.setAttribute('data-service', service);
-    
-    const serviceName = service === 'gemini_pro' ? 'Gemini 2.5 Pro' : 
-                        service === 'gemini_flash' ? 'Gemini 2.0 Flash' : 
-                        'Mistral AI';
-    const serviceIcon = service === 'gemini_pro' ? '🧠' :
-                       service === 'gemini_flash' ? '⚡' : 
-                       '🚀';
+    translateButton.setAttribute('data-service', 'api-provider');
+
+    const providerIcon = getProviderButtonIcon(providerLabel);
     
     translateButton.innerHTML = `
         <button class="translate-btn">
-            ${serviceIcon} Translate with ${serviceName}
+            ${providerIcon} Translate with ${providerLabel}
         </button>
     `;
     
@@ -166,17 +182,10 @@ function showTranslateButton(messageBubble, cleanText, service) {
     
     const button = translateButton.querySelector('.translate-btn');
     
-    // Apply service-specific styling
-    const serviceColors = {
-        gemini_pro: 'linear-gradient(135deg, #4285f4 0%, #1565c0 100%)',
-        gemini_flash: 'linear-gradient(135deg, #34a853 0%, #2e7d32 100%)',
-        mistral: 'linear-gradient(135deg, #ff6b35 0%, #f7931e 100%)'
-    };
-    
     button.style.cssText = `
         width: 100% !important;
         padding: 10px 16px !important;
-        background: ${serviceColors[service]} !important;
+        background: linear-gradient(135deg, #2563eb 0%, #0f766e 100%) !important;
         color: white !important;
         border: none !important;
         border-radius: 8px !important;
@@ -235,7 +244,7 @@ function showTranslateButton(messageBubble, cleanText, service) {
         translateButton.style.animation = 'slideInTranslation 0.4s ease-out';
     }, 50);
     
-    console.log(`[Translator] 🔘 Added translate button for ${serviceName}`);
+    console.log(`[Translator] 🔘 Added translate button for ${providerLabel}`);
 }
 
 /**
@@ -510,11 +519,10 @@ window.testTranslationInsertion = () => {
         const contentInner = messageContent?.querySelector('.content-inner');
         
         if (contentInner) {
-            // Test based on current service
-            chrome.storage.sync.get(['translationService'], (result) => {
-                const service = result.translationService || 'google_translate';
-                
-                if (service === 'google_translate') {
+            getStoredTranslatorSettings((settings) => {
+                const provider = providerRegistry.getProvider(settings.provider);
+
+                if (shouldAutoTranslate(settings)) {
                     // Create a test translation
                     const testDiv = document.createElement('div');
                     testDiv.className = 'translation-block test visible';
@@ -541,18 +549,14 @@ window.testTranslationInsertion = () => {
                     }, 5000);
                 } else {
                     // Create a test translate button
-                    const serviceName = service === 'gemini_pro' ? 'Gemini 2.5 Pro' : 
-                                       service === 'gemini_flash' ? 'Gemini 2.0 Flash' : 
-                                       'Mistral AI';
-                    const serviceIcon = service === 'gemini_pro' ? '🧠' :
-                                       service === 'gemini_flash' ? '⚡' : 
-                                       '🚀';
+                    const providerLabel = provider.label;
+                    const providerIcon = getProviderButtonIcon(providerLabel);
                     
                     const testButton = document.createElement('div');
                     testButton.className = 'translate-button test';
                     testButton.innerHTML = `
                         <button class="translate-btn">
-                            ${serviceIcon} TEST BUTTON - ${serviceName}
+                            ${providerIcon} TEST BUTTON - ${providerLabel}
                         </button>
                     `;
                     
@@ -567,7 +571,7 @@ window.testTranslationInsertion = () => {
                     button.style.cssText = `
                         width: 100% !important;
                         padding: 10px 16px !important;
-                        background: linear-gradient(135deg, orange 0%, darkorange 100%) !important;
+                        background: linear-gradient(135deg, #2563eb 0%, #0f766e 100%) !important;
                         color: white !important;
                         border: none !important;
                         border-radius: 8px !important;
@@ -577,7 +581,7 @@ window.testTranslationInsertion = () => {
                     `;
                     
                     contentInner.insertAdjacentElement('afterend', testButton);
-                    console.log(`✅ Test translate button for ${serviceName} inserted!`);
+                    console.log(`✅ Test translate button for ${providerLabel} inserted!`);
                     
                     // Remove it after 5 seconds
                     setTimeout(() => {
@@ -604,9 +608,10 @@ window.debugTranslator = () => {
     console.log('Main Observer:', !!mainObserver);
     console.log('Navigation Observer:', !!navigationObserver);
     
-    // Check current service
-    chrome.storage.sync.get(['translationService'], (result) => {
-        console.log('Current Service:', result.translationService || 'google_translate');
+    getStoredTranslatorSettings((settings) => {
+        console.log('Current Provider:', settings.provider);
+        console.log('Current Effective Model:', providerRegistry.getEffectiveModel(settings) || '(none)');
+        console.log('Auto Translate API Providers:', settings.autoTranslateApiProviders);
     });
     
     // Count existing elements
@@ -622,7 +627,6 @@ window.debugTranslator = () => {
 // === CONSOLE WELCOME MESSAGE ===
 console.log('%c[Translator] 🌟 Smart Translation System Ready!', 'color: #667eea; font-weight: bold; font-size: 14px;');
 console.log('%c[Translator] 🔤 Google Translate: Auto-translation', 'color: #34a853;');
-console.log('%c[Translator] ⚡ Gemini 2.0 Flash: Smart buttons (speed)', 'color: #34a853;');
-console.log('%c[Translator] 🧠 Gemini 2.5 Pro: Smart buttons (quality)', 'color: #4285f4;');
-console.log('%c[Translator] 🚀 Mistral AI: Smart buttons (free)', 'color: #ff6b35;');
+console.log('%c[Translator] ✨ Gemini / 🤖 OpenAI / 🌐 OpenRouter: Click-to-translate by default', 'color: #2563eb;');
+console.log('%c[Translator] 🔁 Enable auto-translation for API providers in the popup if you want it on.', 'color: #0f766e;');
 console.log('%c[Translator] 🛠️ Debug: testTranslationInsertion() | debugTranslator()', 'color: #666;');

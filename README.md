@@ -1,6 +1,6 @@
 # 🤖 Telegram AI Translator - Chrome Extension
 
-A powerful, feature-rich Chrome extension that provides instant, AI-powered translations directly within the Telegram Web interface. Supports multiple leading translation services including Google Translate, Gemini 2.0 Flash, Gemini 2.5 Pro, and Mistral AI.
+A powerful, feature-rich Chrome extension that provides instant, AI-powered translations directly within the Telegram Web interface. It supports Google Translate plus modern provider-based API options for Gemini, OpenAI, and OpenRouter.
 
 ---
 
@@ -16,15 +16,17 @@ A powerful, feature-rich Chrome extension that provides instant, AI-powered tran
 
 *   **Multi-API Support:** Choose your preferred translation engine:
     *   🔤 **Google Translate:** Fast, free, and automatic translations.
-    *   ⚡ **Gemini 2.0 Flash:** High-speed, quality translations with your own API key.
-    *   🧠 **Gemini 2.5 Pro:** Superior reasoning and translation quality with your API key.
-    *   🚀 **Mistral AI:** High-quality translations available for free via OpenRouter.
+    *   ✨ **Gemini:** Recommended Gemini 2.5 models are built in, and you can also enter custom model IDs.
+    *   🤖 **OpenAI:** Recommended GPT mini models are built in, and you can also enter custom model IDs.
+    *   🌐 **OpenRouter:** Curated low-cost and free options are built in, and you can also enter custom model IDs.
 *   **Smart UI:**
-    *   **Auto-translation** for free services.
-    *   **Click-to-Translate** buttons for API-based services to save costs.
+    *   **Auto-translation** for Google Translate out of the box.
+    *   **Optional auto-translation for API providers** when you enable the popup toggle.
+    *   **Click-to-Translate** buttons for API-based services when you want tighter cost control.
 *   **Polished Interface:** A beautiful and intuitive popup for managing settings.
 *   **Customizable:** Select from over 100 target languages.
 *   **Secure:** API keys are stored securely using `chrome.storage.sync`.
+*   **Real API Testing:** Test the selected provider and model directly from the popup before saving.
 *   **Error Handling:** Clear error messages for invalid API keys or network issues.
 
 ---
@@ -43,10 +45,12 @@ A powerful, feature-rich Chrome extension that provides instant, AI-powered tran
 
 1.  **Open Telegram Web:** Navigate to [web.telegram.org](https://web.telegram.org/).
 2.  **Set Your Language:** Click the extension icon in your toolbar.
-3.  **Choose a Service:** Select your desired translation service from the dropdown.
-    *   If you choose Gemini or Mistral (with a key), enter your API key in the provided field.
+3.  **Choose a Provider:** Select Google Translate, Gemini, OpenAI, or OpenRouter from the dropdown.
+    *   If you choose Gemini, OpenAI, or OpenRouter, enter the matching API key in the provided field.
+    *   Pick one of the recommended models or provide a custom model ID if your provider supports it.
 4.  **Select Target Language:** Choose the language you want messages to be translated into.
-5.  **Save Settings:** Click "Save Settings". The extension will now automatically translate messages or show a translate button, based on your selected service.
+5.  **Test Your Setup:** Use the built-in test action to verify the selected provider and model with a real API request.
+6.  **Save Settings:** Click "Save Settings". Google Translate auto-translates by default, and API providers can either show a translate button or auto-translate if you enable that option.
 
 ---
 
@@ -65,7 +69,7 @@ If you find this tool useful and want to support its development, please conside
 
 *   **Core:** JavaScript (ES6+), HTML5, CSS3
 *   **APIs:** Chrome Extension Manifest V3, `chrome.storage` API
-*   **Translation Services:** Google Translate (via public API), Google Gemini API, OpenRouter API (for Mistral)
+*   **Translation Services:** Google Translate (via public API), Google Gemini API, OpenAI API, OpenRouter API
 *   **Tools:** Git, Visual Studio Code
 
 ---
