@@ -283,6 +283,38 @@
             transform: none;
         }
 
+        .model-card.hidden {
+            display: none;
+        }
+
+        .toggle-row {
+            display: flex;
+            align-items: flex-start;
+            gap: 10px;
+            margin-top: 12px;
+            font-size: 13px;
+            line-height: 1.4;
+            color: #4b5563;
+        }
+
+        .toggle-row input {
+            width: 16px;
+            height: 16px;
+            margin-top: 2px;
+            accent-color: #667eea;
+            cursor: pointer;
+            flex-shrink: 0;
+        }
+
+        .custom-model-wrapper {
+            margin-top: 12px;
+            animation: slideDown 0.3s ease-out;
+        }
+
+        .custom-model-wrapper.hidden {
+            display: none;
+        }
+
         .language-section {
             margin-top: 8px;
         }
@@ -637,6 +669,33 @@
             </div>
         </div>
 
+        <div class="card model-card hidden" id="model-card">
+            <div class="form-group">
+                <label class="form-label" for="model-select">
+                    Model
+                </label>
+                <div class="select-wrapper">
+                    <select class="form-select" id="model-select"></select>
+                    <div class="select-arrow">▼</div>
+                </div>
+
+                <label class="toggle-row" for="custom-model-toggle">
+                    <input type="checkbox" id="custom-model-toggle">
+                    <span>Use a custom model name instead of the preset list.</span>
+                </label>
+
+                <div class="custom-model-wrapper hidden" id="custom-model-wrapper">
+                    <input type="text" class="search-input" id="custom-model-input"
+                           placeholder="Provider model id, for example gpt-4o-mini">
+                </div>
+
+                <label class="toggle-row" for="auto-api-toggle">
+                    <input type="checkbox" id="auto-api-toggle">
+                    <span>Auto-translate with API providers when messages appear.</span>
+                </label>
+            </div>
+        </div>
+
         <div class="card">
             <div class="form-group">
                 <label class="form-label">Target Language</label>
@@ -781,6 +840,7 @@
         </div>
     </div>
     
+    <script src="scripts/provider-registry.js"></script>
     <script src="scripts/popup.js"></script>
 </body>
 </html>

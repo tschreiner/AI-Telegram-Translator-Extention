@@ -4,11 +4,18 @@ document.addEventListener('DOMContentLoaded', async () => {
     const DONATION_COOLDOWN_DAYS = 7; // Remind again after 7 days
     // --- END: DONATION LOGIC CONSTANTS ---
 
+    const registry = window.TranslatorProviderRegistry;
+
     // Get all UI elements
     const donationAlert = document.getElementById('donation-alert');
     const closeDonationAlert = document.getElementById('close-donation-alert');
-    // Get all UI elements
     const serviceSelect = document.getElementById('service-select');
+    const modelCard = document.getElementById('model-card');
+    const modelSelect = document.getElementById('model-select');
+    const customModelToggle = document.getElementById('custom-model-toggle');
+    const customModelWrapper = document.getElementById('custom-model-wrapper');
+    const customModelInput = document.getElementById('custom-model-input');
+    const autoApiToggle = document.getElementById('auto-api-toggle');
     const saveButton = document.getElementById('save-button');
     const status = document.getElementById('status');
     const languageSearch = document.getElementById('language-search');
@@ -18,15 +25,209 @@ document.addEventListener('DOMContentLoaded', async () => {
     const toggleApiKey = document.getElementById('toggle-api-key');
     const testApiKey = document.getElementById('test-api-key');
     const langChips = document.querySelectorAll('.lang-chip');
-    
+
     let selectedLanguage = 'en';
     let allLanguageOptions = Array.from(document.querySelectorAll('.language-option'));
-    
+    let savedSettings = registry ? registry.normalizeSettings({}) : {};
+
     // Initialize UI animations
     setTimeout(() => {
         document.body.style.opacity = '1';
     }, 100);
-    
+
+    // Show status with beautiful animations
+    const showStatus = (message, type = 'success') => {
+        status.className = `status ${type} visible`;
+
+        // Add appropriate icon
+        const icon = type === 'success' ? '✅' : '❌';
+        status.textContent = `${icon} ${message}`;
+
+        // Auto-hide after 3 seconds
+        setTimeout(() => {
+            status.classList.remove('visible');
+        }, 3000);
+    };
+
+    if (!registry) {
+        showStatus('Provider registry failed to load', 'error');
+        return;
+    }
+
+    const STORAGE_KEYS = Object.keys(registry.DEFAULT_SETTINGS).concat('translationService');
+    const API_HELP_LINKS = {
+        gemini: {
+            label: 'Google AI Studio',
+            url: 'https://aistudio.google.com/app/apikey',
+            note: 'Gemini models from Google AI Studio.'
+        },
+        openai: {
+            label: 'OpenAI Platform',
+            url: 'https://platform.openai.com/api-keys',
+            note: 'OpenAI chat completion models.'
+        },
+        openrouter: {
+            label: 'OpenRouter',
+            url: 'https://openrouter.ai/keys',
+            note: 'OpenRouter-hosted free and third-party models.'
+        }
+    };
+
+    const pickCanonicalSettings = (settings) => {
+        const canonical = {};
+
+        Object.keys(registry.DEFAULT_SETTINGS).forEach((key) => {
+            canonical[key] = settings[key];
+        });
+
+        return canonical;
+    };
+
+    const getCurrentProvider = () => registry.getProvider(serviceSelect.value);
+
+    const getCurrentSettings = () => {
+        const provider = getCurrentProvider();
+        const rawSettings = Object.assign({}, savedSettings, {
+            provider: serviceSelect.value,
+            model: modelSelect.value,
+            useCustomModel: customModelToggle.checked,
+            customModel: customModelInput.value,
+            autoTranslateApiProviders: autoApiToggle.checked,
+            targetLanguage: selectedLanguage
+        });
+
+        if (provider.requiresApiKey) {
+            rawSettings[provider.apiKeyStorageKey] = apiKeyInput.value.trim();
+        }
+
+        return registry.normalizeSettings(rawSettings);
+    };
+
+    const populateProviderOptions = () => {
+        serviceSelect.innerHTML = '';
+
+        Object.keys(registry.PROVIDERS).forEach((providerId) => {
+            const provider = registry.getProvider(providerId);
+            const option = document.createElement('option');
+            const suffix = provider.requiresApiKey ? ' (API Key)' : ' (Free)';
+
+            option.value = provider.id;
+            option.textContent = `${provider.label}${suffix}`;
+            serviceSelect.appendChild(option);
+        });
+    };
+
+    const renderModelOptions = (settings) => {
+        const provider = registry.getProvider(settings.provider);
+
+        modelSelect.innerHTML = '';
+        autoApiToggle.checked = settings.autoTranslateApiProviders === true;
+
+        if (!provider.defaultModel) {
+            modelCard.classList.add('hidden');
+            customModelToggle.checked = false;
+            customModelWrapper.classList.add('hidden');
+            customModelInput.value = '';
+            return;
+        }
+
+        modelCard.classList.remove('hidden');
+
+        provider.models.forEach((model) => {
+            const option = document.createElement('option');
+            const badge = model.badge ? ` (${model.badge})` : '';
+
+            option.value = model.id;
+            option.textContent = `${model.label}${badge}`;
+            modelSelect.appendChild(option);
+        });
+
+        modelSelect.value = settings.model || provider.defaultModel;
+        customModelToggle.checked = provider.supportsCustomModel && settings.useCustomModel === true;
+        customModelToggle.disabled = !provider.supportsCustomModel;
+        customModelInput.value = settings.customModel || '';
+        customModelInput.disabled = !provider.supportsCustomModel;
+        customModelWrapper.classList.toggle(
+            'hidden',
+            !provider.supportsCustomModel || !customModelToggle.checked
+        );
+    };
+
+    const updateApiKeyBorder = () => {
+        const provider = getCurrentProvider();
+
+        if (!provider.requiresApiKey) {
+            apiKeyInput.style.borderColor = '#f59e0b';
+            return true;
+        }
+
+        if (apiKeyInput.value.trim()) {
+            apiKeyInput.style.borderColor = '#10b981';
+            return true;
+        }
+
+        apiKeyInput.style.borderColor = '#f59e0b';
+        return false;
+    };
+
+    const toggleApiKeySection = (settings) => {
+        const provider = registry.getProvider(settings.provider);
+
+        if (!provider.requiresApiKey) {
+            apiKeySection.style.maxHeight = '0';
+            apiKeySection.style.opacity = '0';
+            apiKeyInput.value = '';
+            setTimeout(() => {
+                if (!getCurrentProvider().requiresApiKey) {
+                    apiKeySection.classList.add('hidden');
+                }
+            }, 300);
+            return;
+        }
+
+        const help = API_HELP_LINKS[provider.id];
+        const selectedModel = provider.models.find((model) => model.id === settings.model);
+        const badge = selectedModel && selectedModel.badge ? selectedModel.badge : 'API Key';
+
+        apiKeySection.classList.remove('hidden');
+        document.querySelector('.api-key-section .form-label').innerHTML = `
+            🔑 ${provider.label} API Key
+            <span class="feature-badge">${badge}</span>
+        `;
+        document.querySelector('.api-info').innerHTML = `
+            ℹ️ Get your API key from
+            <a href="${help.url}" target="_blank">${help.label}</a>
+            <br>
+            <span style="color: #059669; font-weight: 600;">${help.note}</span>
+        `;
+        apiKeyInput.placeholder = `Enter your ${provider.label} API key...`;
+        apiKeyInput.value = settings[provider.apiKeyStorageKey] || '';
+        updateApiKeyBorder();
+
+        setTimeout(() => {
+            apiKeySection.style.maxHeight = '320px';
+            apiKeySection.style.opacity = '1';
+        }, 50);
+    };
+
+    const renderSettings = (settings) => {
+        const normalized = registry.normalizeSettings(settings);
+
+        selectedLanguage = normalized.targetLanguage;
+        serviceSelect.value = normalized.provider;
+        updateLanguageSelection(selectedLanguage);
+        renderModelOptions(normalized);
+        toggleApiKeySection(normalized);
+    };
+
+    const persistCanonicalSettings = async (settings) => {
+        const canonicalSettings = pickCanonicalSettings(registry.normalizeSettings(settings));
+
+        await chrome.storage.sync.set(canonicalSettings);
+        savedSettings = canonicalSettings;
+        return canonicalSettings;
+    };
+
     // Toggle API key visibility
     toggleApiKey.addEventListener('click', () => {
         if (apiKeyInput.type === 'password') {
@@ -39,99 +240,23 @@ document.addEventListener('DOMContentLoaded', async () => {
             toggleApiKey.style.transform = 'translateY(-50%) scale(1)';
         }
     });
-    
-    // Show/hide API key section with smooth animation
-    const toggleApiKeySection = (service) => {
-        if (service === 'gemini_flash') {
-            apiKeySection.classList.remove('hidden');
-            document.querySelector('.api-key-section .form-label').innerHTML = `
-                🔑 Gemini API Key
-                <span class="feature-badge">⚡ 2.0 Flash</span>
-            `;
-            document.querySelector('.api-info').innerHTML = `
-                ℹ️ Get your free API key from 
-                <a href="https://aistudio.google.com/app/apikey" target="_blank">Google AI Studio</a>
-                <br>
-                <span style="color: #059669; font-weight: 600;">⚡ Gemini 2.0 Flash: Fastest responses</span>
-            `;
-            apiKeyInput.placeholder = "Enter your Gemini API key...";
-            setTimeout(() => {
-                apiKeySection.style.maxHeight = '300px';
-                apiKeySection.style.opacity = '1';
-            }, 50);
-        } else if (service === 'gemini_pro') {
-            apiKeySection.classList.remove('hidden');
-            document.querySelector('.api-key-section .form-label').innerHTML = `
-                🔑 Gemini API Key
-                <span class="feature-badge">🧠 2.5 Pro</span>
-            `;
-            document.querySelector('.api-info').innerHTML = `
-                ℹ️ Get your free API key from 
-                <a href="https://aistudio.google.com/app/apikey" target="_blank">Google AI Studio</a>
-                <br>
-                <span style="color: #059669; font-weight: 600;">🧠 Gemini 2.5 Pro: Best reasoning & quality</span>
-            `;
-            apiKeyInput.placeholder = "Enter your Gemini API key...";
-            setTimeout(() => {
-                apiKeySection.style.maxHeight = '300px';
-                apiKeySection.style.opacity = '1';
-            }, 50);
-        } else if (service === 'mistral') {
-            apiKeySection.classList.remove('hidden');
-            document.querySelector('.api-key-section .form-label').innerHTML = `
-                🔑 OpenRouter API Key (Optional)
-                <span class="feature-badge">🚀 Free</span>
-            `;
-            document.querySelector('.api-info').innerHTML = `
-                ℹ️ Get your free API key from 
-                <a href="https://openrouter.ai/keys" target="_blank">OpenRouter</a>
-                <br>
-                <span style="color: #059669; font-weight: 600;">🆓 Completely free • High-quality Mistral AI</span>
-            `;
-            apiKeyInput.placeholder = "Enter OpenRouter API key (optional for free tier)...";
-            setTimeout(() => {
-                apiKeySection.style.maxHeight = '300px';
-                apiKeySection.style.opacity = '1';
-            }, 50);
-        } else {
-            apiKeySection.style.maxHeight = '0';
-            apiKeySection.style.opacity = '0';
-            setTimeout(() => {
-                apiKeySection.classList.add('hidden');
-            }, 300);
-        }
-    };
-    
+
     // Load saved settings
     const loadSettings = async () => {
         try {
-            const result = await chrome.storage.sync.get(['targetLanguage', 'translationService', 'geminiApiKey', 'openrouterApiKey']);
-            
-            if (result.targetLanguage) {
-                selectedLanguage = result.targetLanguage;
-                updateLanguageSelection(selectedLanguage);
-            }
-            
-            if (result.translationService) {
-                serviceSelect.value = result.translationService;
-                toggleApiKeySection(result.translationService);
-            }
-            
-            // Load appropriate API key based on service
-            if ((result.translationService === 'gemini_flash' || result.translationService === 'gemini_pro') && result.geminiApiKey) {
-                apiKeyInput.value = result.geminiApiKey;
-                validateApiKeyFormat(result.geminiApiKey);
-            } else if (result.translationService === 'mistral' && result.openrouterApiKey) {
-                apiKeyInput.value = result.openrouterApiKey;
-                validateApiKeyFormat(result.openrouterApiKey);
-            }
+            const rawSettings = await chrome.storage.sync.get(STORAGE_KEYS);
+            const settings = registry.normalizeSettings(rawSettings);
+
+            savedSettings = pickCanonicalSettings(settings);
+            renderSettings(settings);
+            await persistCanonicalSettings(settings);
         } catch (error) {
             console.error('Error loading settings:', error);
             showStatus('Error loading settings', 'error');
         }
     };
-    
-	// --- START: NEW FUNCTION TO HANDLE DONATION ALERT ---
+
+    // --- START: NEW FUNCTION TO HANDLE DONATION ALERT ---
     const checkAndShowDonationAlert = async () => {
         try {
             const { translationCount = 0, lastDonationAlertTimestamp = 0 } = await chrome.storage.sync.get(['translationCount', 'lastDonationAlertTimestamp']);
@@ -144,7 +269,6 @@ document.addEventListener('DOMContentLoaded', async () => {
             if (translationCount > DONATION_THRESHOLD && isCooldownOver) {
                 donationAlert.classList.remove('hidden');
             }
-
         } catch (e) {
             console.error("Error checking donation status", e);
         }
@@ -156,36 +280,21 @@ document.addEventListener('DOMContentLoaded', async () => {
         chrome.storage.sync.set({ lastDonationAlertTimestamp: Date.now() });
         console.log("Donation alert dismissed. Will remind later.");
     });
-	
+
     // Save settings
     const saveSettings = async () => {
         try {
-            const selectedService = serviceSelect.value;
-            const apiKey = apiKeyInput.value.trim();
-            
-            const settings = { 
-                targetLanguage: selectedLanguage,
-                translationService: selectedService 
-            };
-            
-            // Validate API keys if needed
-            if (selectedService === 'gemini_flash' || selectedService === 'gemini_pro') {
-                if (!apiKey) {
-                    const modelName = selectedService === 'gemini_flash' ? 'Gemini 2.0 Flash' : 'Gemini 2.5 Pro';
-                    showStatus(`Please enter your ${modelName} API key!`, 'error');
-                    apiKeyInput.focus();
-                    apiKeyInput.style.borderColor = '#ef4444';
-                    return false;
-                }
-                settings.geminiApiKey = apiKey;
-            } else if (selectedService === 'mistral') {
-                // OpenRouter API key is optional for free tier
-                if (apiKey) {
-                    settings.openrouterApiKey = apiKey;
-                }
+            const settings = getCurrentSettings();
+            const apiKeyError = registry.validateApiKey(settings);
+
+            if (apiKeyError) {
+                showStatus(apiKeyError.message, 'error');
+                apiKeyInput.focus();
+                apiKeyInput.style.borderColor = '#ef4444';
+                return false;
             }
-            
-            await chrome.storage.sync.set(settings);
+
+            await persistCanonicalSettings(settings);
             return true;
         } catch (error) {
             console.error('Error saving settings:', error);
@@ -193,25 +302,10 @@ document.addEventListener('DOMContentLoaded', async () => {
         }
     };
 
-    // Show status with beautiful animations
-    const showStatus = (message, type = 'success') => {
-        status.textContent = message;
-        status.className = `status ${type} visible`;
-        
-        // Add appropriate icon
-        const icon = type === 'success' ? '✅' : '❌';
-        status.innerHTML = `${icon} ${message}`;
-        
-        // Auto-hide after 3 seconds
-        setTimeout(() => {
-            status.classList.remove('visible');
-        }, 3000);
-    };
-
     // Update language selection in UI
-    const updateLanguageSelection = (langCode) => {
+    function updateLanguageSelection(langCode) {
         selectedLanguage = langCode;
-        
+
         // Update chips
         langChips.forEach(chip => {
             if (chip.dataset.lang === langCode) {
@@ -220,7 +314,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                 chip.classList.remove('active');
             }
         });
-        
+
         // Update language list
         allLanguageOptions.forEach(option => {
             if (option.dataset.value === langCode) {
@@ -231,37 +325,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                 option.classList.remove('selected');
             }
         });
-    };
-
-    // Validate API key format
-    const validateApiKeyFormat = (apiKey) => {
-        const selectedService = serviceSelect.value;
-        
-        if (apiKey.length > 0) {
-            if (selectedService === 'gemini_flash' || selectedService === 'gemini_pro') {
-                // Gemini keys start with 'AIza'
-                if (apiKey.startsWith('AIza') && apiKey.length > 35) {
-                    apiKeyInput.style.borderColor = '#10b981';
-                    return true;
-                } else {
-                    apiKeyInput.style.borderColor = '#f59e0b';
-                    return false;
-                }
-            } else if (selectedService === 'mistral') {
-                // OpenRouter keys start with 'sk-or-'
-                if (apiKey.startsWith('sk-or-') && apiKey.length > 20) {
-                    apiKeyInput.style.borderColor = '#10b981';
-                    return true;
-                } else {
-                    apiKeyInput.style.borderColor = '#f59e0b';
-                    return false;
-                }
-            }
-        } else {
-            apiKeyInput.style.borderColor = '#f59e0b';
-            return false;
-        }
-    };
+    }
 
     // Filter languages based on search
     const filterLanguages = (searchTerm) => {
@@ -270,19 +334,19 @@ document.addEventListener('DOMContentLoaded', async () => {
             const value = option.dataset.value.toLowerCase();
             return text.includes(searchTerm.toLowerCase()) || value.includes(searchTerm.toLowerCase());
         });
-        
+
         // Hide all options first
         allLanguageOptions.forEach(option => {
             option.style.display = 'none';
         });
-        
+
         // Show filtered options with animation
         filtered.forEach((option, index) => {
             option.style.display = 'block';
             option.style.animationDelay = `${index * 20}ms`;
             option.style.animation = 'slideUp 0.3s ease-out forwards';
         });
-        
+
         // Show "no results" if empty
         if (filtered.length === 0) {
             languageList.innerHTML = '<div class="language-option" style="color: #9ca3af; font-style: italic;">No languages found</div>';
@@ -296,44 +360,66 @@ document.addEventListener('DOMContentLoaded', async () => {
         }
     };
 
+    const sendTestTranslationRequest = (settings) => new Promise((resolve, reject) => {
+        chrome.runtime.sendMessage({
+            type: 'TEST_TRANSLATION_REQUEST',
+            settings,
+            targetLanguage: 'de'
+        }, (response) => {
+            if (chrome.runtime.lastError) {
+                reject(new Error(chrome.runtime.lastError.message));
+                return;
+            }
+
+            resolve(response);
+        });
+    });
+
     // Event Listeners
-    
-    // Service selection
+
+    // Provider selection
     serviceSelect.addEventListener('change', async () => {
-        const selectedService = serviceSelect.value;
-        toggleApiKeySection(selectedService);
-        
-        // Load appropriate API key when switching services
-        const result = await chrome.storage.sync.get(['geminiApiKey', 'openrouterApiKey']);
-        
-        if ((selectedService === 'gemini_flash' || selectedService === 'gemini_pro') && result.geminiApiKey) {
-            apiKeyInput.value = result.geminiApiKey;
-            validateApiKeyFormat(result.geminiApiKey);
-        } else if (selectedService === 'mistral' && result.openrouterApiKey) {
-            apiKeyInput.value = result.openrouterApiKey;
-            validateApiKeyFormat(result.openrouterApiKey);
-        } else {
-            apiKeyInput.value = '';
-            apiKeyInput.style.borderColor = '#f59e0b';
-        }
-        
-        // Add visual feedback
+        const provider = getCurrentProvider();
+        const settings = registry.normalizeSettings(Object.assign({}, savedSettings, {
+            provider: provider.id
+        }));
+
+        renderSettings(settings);
+
+        // Visual feedback
         serviceSelect.style.transform = 'scale(1.02)';
         setTimeout(() => {
             serviceSelect.style.transform = 'scale(1)';
         }, 200);
-        
-        if (selectedService === 'google_translate') {
+
+        if (provider.id === 'google_translate') {
             if (await saveSettings()) {
                 showStatus('Switched to Google Translate! 🚀');
             }
-        } else if (selectedService === 'gemini_flash') {
-            showStatus('Enter your Gemini API key for 2.0 Flash ⚡');
-        } else if (selectedService === 'gemini_pro') {
-            showStatus('Enter your Gemini API key for 2.5 Pro 🧠');
-        } else if (selectedService === 'mistral') {
-            showStatus('Mistral AI ready! API key optional for free tier 🆓');
+            return;
         }
+
+        showStatus(`Enter or test your ${provider.label} API key before saving.`);
+    });
+
+    modelSelect.addEventListener('change', async () => {
+        const settings = getCurrentSettings();
+        renderModelOptions(settings);
+        toggleApiKeySection(settings);
+        await saveSettings();
+    });
+
+    customModelToggle.addEventListener('change', async () => {
+        customModelWrapper.classList.toggle('hidden', !customModelToggle.checked);
+        await saveSettings();
+    });
+
+    customModelInput.addEventListener('input', async () => {
+        await saveSettings();
+    });
+
+    autoApiToggle.addEventListener('change', async () => {
+        await saveSettings();
     });
 
     // Language search
@@ -347,13 +433,13 @@ document.addEventListener('DOMContentLoaded', async () => {
         chip.addEventListener('click', async () => {
             const langCode = chip.dataset.lang;
             updateLanguageSelection(langCode);
-            
+
             // Visual feedback
             chip.style.transform = 'scale(1.1)';
             setTimeout(() => {
                 chip.style.transform = 'scale(1)';
             }, 200);
-            
+
             if (await saveSettings()) {
                 const langName = chip.textContent;
                 showStatus(`Language set to ${langName}! 🌍`);
@@ -367,13 +453,13 @@ document.addEventListener('DOMContentLoaded', async () => {
             const langCode = e.target.dataset.value;
             if (langCode) {
                 updateLanguageSelection(langCode);
-                
+
                 // Visual feedback
                 e.target.style.transform = 'scale(1.02)';
                 setTimeout(() => {
                     e.target.style.transform = 'scale(1)';
                 }, 200);
-                
+
                 if (await saveSettings()) {
                     const langName = e.target.textContent;
                     showStatus(`Language updated to ${langName}! 🎯`);
@@ -384,23 +470,18 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     // API key validation
     apiKeyInput.addEventListener('input', () => {
-        const apiKey = apiKeyInput.value.trim();
-        validateApiKeyFormat(apiKey);
+        updateApiKeyBorder();
     });
 
     // API key testing
     testApiKey.addEventListener('click', async () => {
-        const apiKey = apiKeyInput.value.trim();
-        const selectedService = serviceSelect.value;
-        
-        if (selectedService === 'mistral' && !apiKey) {
-            showStatus('Mistral works without API key! 🆓', 'success');
-            return;
-        }
-        
-        if (!apiKey) {
-            showStatus('Please enter an API key first! 🔑', 'error');
+        const settings = getCurrentSettings();
+        const apiKeyError = registry.validateApiKey(settings);
+
+        if (apiKeyError) {
+            showStatus(apiKeyError.message, 'error');
             apiKeyInput.focus();
+            apiKeyInput.style.borderColor = '#ef4444';
             return;
         }
 
@@ -408,99 +489,21 @@ document.addEventListener('DOMContentLoaded', async () => {
         testApiKey.disabled = true;
         testApiKey.innerHTML = '🔄 Testing API Key...';
         testApiKey.style.background = 'linear-gradient(135deg, #f59e0b 0%, #d97706 100%)';
-        
-        try {
-            let response;
-            
-            if (selectedService === 'gemini_flash') {
-                response = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=' + apiKey, {
-                    method: 'POST',
-                    headers: {
-                        'Content-Type': 'application/json',
-                    },
-                    body: JSON.stringify({
-                        contents: [{
-                            parts: [{
-                                text: 'Translate "Hello" to Spanish. Only return the translation.'
-                            }]
-                        }],
-                        generationConfig: {
-                            temperature: 0.1,
-                            maxOutputTokens: 10,
-                        }
-                    })
-                });
-            } else if (selectedService === 'gemini_pro') {
-                response = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-pro:generateContent?key=' + apiKey, {
-                    method: 'POST',
-                    headers: {
-                        'Content-Type': 'application/json',
-                    },
-                    body: JSON.stringify({
-                        contents: [{
-                            parts: [{
-                                text: 'Translate "Hello" to Spanish. Only return the translation.'
-                            }]
-                        }],
-                        generationConfig: {
-                            temperature: 0.1,
-                            maxOutputTokens: 10,
-                        }
-                    })
-                });
-            } else if (selectedService === 'mistral') {
-                response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
-                    method: 'POST',
-                    headers: {
-                        'Authorization': `Bearer ${apiKey}`,
-                        'Content-Type': 'application/json',
-                        'HTTP-Referer': 'https://telegram-translator.extension',
-                        'X-Title': 'Telegram Translator'
-                    },
-                    body: JSON.stringify({
-                        model: 'mistralai/mistral-7b-instruct:free',
-                        messages: [{
-                            role: 'user',
-                            content: 'Translate "Hello" to Spanish. Only return the translation.'
-                        }],
-                        max_tokens: 10,
-                        temperature: 0.1
-                    })
-                });
-            }
 
-            if (response.ok) {
-                const data = await response.json();
-                let hasValidResponse = false;
-                
-                if (selectedService === 'gemini_flash' || selectedService === 'gemini_pro') {
-                    hasValidResponse = data.candidates && data.candidates[0];
-                } else if (selectedService === 'mistral') {
-                    hasValidResponse = data.choices && data.choices[0];
-                }
-                
-                if (hasValidResponse) {
-                    showStatus('✅ API key is working perfectly! ✨');
-                    apiKeyInput.style.borderColor = '#10b981';
-                    testApiKey.style.background = 'linear-gradient(135deg, #10b981 0%, #059669 100%)';
-                } else {
-                    throw new Error('Unexpected response format');
-                }
-            } else if (response.status === 400) {
-                showStatus('❌ Invalid API key format', 'error');
-                apiKeyInput.style.borderColor = '#f44336';
-            } else if (response.status === 403) {
-                showStatus('❌ API key access denied', 'error');
-                apiKeyInput.style.borderColor = '#f44336';
-            } else if (response.status === 429) {
-                showStatus('⚠️ API quota exceeded, but key is valid', false);
-                apiKeyInput.style.borderColor = '#ff9800';
+        try {
+            const response = await sendTestTranslationRequest(settings);
+
+            if (response && response.success && response.translatedText) {
+                showStatus(`Test passed: ${response.translatedText}`);
+                apiKeyInput.style.borderColor = '#10b981';
+                testApiKey.style.background = 'linear-gradient(135deg, #10b981 0%, #059669 100%)';
             } else {
-                throw new Error(`HTTP ${response.status}`);
+                showStatus((response && response.error) || 'API test failed', 'error');
+                apiKeyInput.style.borderColor = '#ef4444';
             }
         } catch (error) {
             console.error('API key test failed:', error);
-            showStatus(`❌ API test failed: ${error.message}`, 'error');
+            showStatus(error.message || 'API test failed', 'error');
             apiKeyInput.style.borderColor = '#ef4444';
         } finally {
             testApiKey.disabled = false;
@@ -514,7 +517,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         // Visual feedback
         saveButton.style.transform = 'scale(0.98)';
         saveButton.innerHTML = '💾 Saving...';
-        
+
         if (await saveSettings()) {
             showStatus('Settings saved successfully! 🎉');
             saveButton.innerHTML = '✅ Saved!';
@@ -528,7 +531,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                 saveButton.innerHTML = '💾 Save Settings';
             }, 1500);
         }
-        
+
         setTimeout(() => {
             saveButton.style.transform = 'scale(1)';
         }, 200);
@@ -541,13 +544,13 @@ document.addEventListener('DOMContentLoaded', async () => {
             e.preventDefault();
             saveButton.click();
         }
-        
+
         // Ctrl/Cmd + F to focus search
         if ((e.ctrlKey || e.metaKey) && e.key === 'f') {
             e.preventDefault();
             languageSearch.focus();
         }
-        
+
         // Escape to clear search
         if (e.key === 'Escape') {
             languageSearch.value = '';
@@ -567,7 +570,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                 card.style.transform = 'translateY(0)';
             });
         });
-        
+
         // Language options hover
         allLanguageOptions.forEach(option => {
             option.addEventListener('mouseenter', () => {
@@ -584,10 +587,11 @@ document.addEventListener('DOMContentLoaded', async () => {
     };
 
     // Initialize
+    populateProviderOptions();
     await loadSettings();
     await checkAndShowDonationAlert(); // Call the new function
     addHoverEffects();
-    
+
     // Welcome animation
     setTimeout(() => {
         showStatus('Welcome to Telegram Translator! 🌟');
